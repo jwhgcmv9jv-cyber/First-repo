@@ -38,6 +38,14 @@
             android:minLines="10"
             android:textSize="14sp" />
 
+        <TextView
+            android:id="@+id/file_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#FF1565C0"
+            android:textSize="13sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -55,7 +63,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Из файла" />
+                android:text="Открыть TXT" />
 
             <Button
                 android:id="@+id/sample"
@@ -63,6 +71,26 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Пример" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/save_as"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="2"
+                android:text="Сохранить как TXT" />
+
+            <Button
+                android:id="@+id/unlink"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Отвязать" />
         </LinearLayout>
 
         <TextView
