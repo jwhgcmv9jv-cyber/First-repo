@@ -4,38 +4,134 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingStart="8dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:id="@+id/days"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/d0"
+            android:text="Пн&#10;8"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d1"
+            android:text="Вт&#10;8"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d2"
+            android:text="Ср&#10;8"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d3"
+            android:text="Чт&#10;9"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d4"
+            android:text="Пт&#10;8"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d5"
+            android:text="Сб&#10;–"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/d6"
+            android:text="Вс&#10;–"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="1dp"
+            android:layout_marginEnd="1dp"
+            android:gravity="center"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:maxLines="2"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="2dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
         android:maxLines="1"
         android:ellipsize="end"
-        android:text="Следующий урок"
         android:textColor="#B3FFFFFF"
+        android:text="Следующий в 11:25"
         android:textSize="12sp" />
 
-    <TextView
-        android:id="@+id/lesson"
+    <LinearLayout
+        android:id="@+id/list"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:maxLines="2"
-        android:ellipsize="end"
-        android:text="Математика"
-        android:textColor="#FFFFFFFF"
-        android:textSize="20sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/extra"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="Сейчас: Русский язык до 09:15"
-        android:textColor="#FF8FD3FF"
-        android:textSize="12sp" />
+        android:orientation="vertical" />
 </LinearLayout>

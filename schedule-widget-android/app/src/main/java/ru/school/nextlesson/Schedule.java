@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -160,6 +162,32 @@ public final class Schedule {
     }
 
     public boolean isEmpty() { return lessons.isEmpty(); }
+
+    /** Уроки дня (0 = Пн), отсортированные по времени начала. */
+    public List<Lesson> forDay(int day) {
+        List<Lesson> out = new ArrayList<>();
+        for (Lesson l : lessons) if (l.day == day) out.add(l);
+        Collections.sort(out, new Comparator<Lesson>() {
+            @Override public int compare(Lesson a, Lesson b) {
+                return a.start != b.start ? a.start - b.start : a.end - b.end;
+            }
+        });
+        return out;
+    }
+
+    /** Количество уроков по дням недели, индекс 0 = Пн. */
+    public int[] countsPerDay() {
+        int[] c = new int[7];
+        for (Lesson l : lessons) c[l.day]++;
+        return c;
+    }
+
+    /** День, уроки которого показывать: сегодня, если уроки ещё не кончились, иначе день следующего урока. */
+    public int dayToShow(Calendar now, Status st) {
+        int w = weekMinute(now), today = w / 1440, min = w % 1440;
+        for (Lesson l : lessons) if (l.day == today && l.end > min) return today;
+        return st.next != null ? st.next.day : today;
+    }
 
     public static String time(int min) {
         return String.format(Locale.ROOT, "%02d:%02d", (min / 60) % 24, min % 60);

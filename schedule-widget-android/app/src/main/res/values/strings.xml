@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Следующий урок</string>
-    <string name="widget_name">Следующий урок</string>
-    <string name="widget_desc">Показывает, какой урок следующий по вашему расписанию</string>
+    <string name="widget_name">Уроки на день</string>
+    <string name="widget_desc">Уроки по дням недели, текущий урок и следующий</string>
+    <string name="tile_name">Следующий урок (плитка)</string>
+    <string name="tile_desc">Маленькая плитка со следующим уроком — для экрана блокировки</string>
 </resources>
