@@ -216,8 +216,34 @@ public final class Schedule {
     private static final String PREFS = "schedule";
     private static final String KEY = "text";
 
+    /**
+     * Текст расписания. При первом запуске (ничего ещё не сохранено) берётся
+     * встроенное расписание из assets/default_schedule.txt и сохраняется.
+     */
     public static String loadText(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "");
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String t = p.getString(KEY, null);
+        if (t != null) return t;
+        t = readAsset(ctx, "default_schedule.txt");
+        p.edit().putString(KEY, t).apply();
+        return t;
+    }
+
+    private static String readAsset(Context ctx, String name) {
+        try {
+            java.io.InputStream in = ctx.getAssets().open(name);
+            try {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int r;
+                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                return new String(out.toByteArray(), "UTF-8");
+            } finally {
+                in.close();
+            }
+        } catch (java.io.IOException e) {
+            return "";
+        }
     }
 
     public static void saveText(Context ctx, String text) {
