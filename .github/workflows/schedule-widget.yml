@@ -1,0 +1,49 @@
+name: Сборка виджета «Следующий урок» (APK)
+
+on:
+  push:
+    paths:
+      - 'schedule-widget-android/**'
+      - '.github/workflows/schedule-widget.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Сборка APK
+        working-directory: schedule-widget-android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Переименовать
+        run: cp schedule-widget-android/app/build/outputs/apk/debug/app-debug.apk next-lesson-widget.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-lesson-widget
+          path: next-lesson-widget.apk
+
+      - name: Опубликовать в Releases (прямая ссылка на APK)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete next-lesson-latest --yes --cleanup-tag || true
+          gh release create next-lesson-latest next-lesson-widget.apk \
+            --target "${{ github.sha }}" \
+            --title "Виджет «Следующий урок» (Android)" \
+            --notes "Установите next-lesson-widget.apk на Android-телефон, затем добавьте виджет на рабочий стол." \
+            --prerelease
