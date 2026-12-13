@@ -1,0 +1,65 @@
+name: Сборка виджета «Следующий урок» для iPad (IPA)
+
+on:
+  push:
+    paths:
+      - 'schedule-widget-ios/**'
+      - '.github/workflows/schedule-widget-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Проверка логики расписания
+        working-directory: schedule-widget-ios
+        run: |
+          swiftc -o /tmp/schedule-check Shared/Schedule.swift Tests/main.swift
+          /tmp/schedule-check Shared/default_schedule.txt
+
+      - name: XcodeGen
+        working-directory: schedule-widget-ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Сборка (без подписи)
+        working-directory: schedule-widget-ios
+        run: |
+          xcodebuild -project NextLesson.xcodeproj -scheme NextLesson \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning:|BUILD" || true
+          test -d build/Release-iphoneos/NextLesson.app
+
+      - name: Ad-hoc подпись с entitlements (App Group) и упаковка IPA
+        working-directory: schedule-widget-ios
+        run: |
+          APP=build/Release-iphoneos/NextLesson.app
+          codesign -f -s - --entitlements Widget/NextLessonWidget.entitlements "$APP/PlugIns/NextLessonWidget.appex"
+          codesign -f -s - --entitlements App/NextLesson.entitlements "$APP"
+          codesign -d --entitlements - "$APP/PlugIns/NextLessonWidget.appex"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry ../next-lesson-ipad.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-lesson-ipad
+          path: next-lesson-ipad.ipa
+
+      - name: Опубликовать в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete next-lesson-ipad-latest --yes --cleanup-tag || true
+          gh release create next-lesson-ipad-latest next-lesson-ipad.ipa \
+            --target "${{ github.sha }}" \
+            --title "Виджет «Следующий урок» (iPad)" \
+            --notes "Неподписанный IPA. Установите через Sideloadly или AltStore со своим Apple ID (см. schedule-widget-ios/README.md)." \
+            --prerelease

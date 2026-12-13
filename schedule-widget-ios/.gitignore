@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+*.xcodeproj/
+build/
+Payload/
+*.ipa
+DerivedData/
+App/Info.plist
+Widget/Info.plist
+*.entitlements
