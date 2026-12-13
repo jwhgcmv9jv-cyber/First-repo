@@ -16,6 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Проверка логики расписания
+        working-directory: schedule-widget-ios
+        run: |
+          swiftc -o /tmp/schedule-check Shared/Schedule.swift Tests/main.swift
+          /tmp/schedule-check Shared/default_schedule.txt
+
       - name: XcodeGen
         working-directory: schedule-widget-ios
         run: |

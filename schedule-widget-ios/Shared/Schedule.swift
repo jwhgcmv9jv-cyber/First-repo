@@ -174,9 +174,7 @@ struct Schedule {
 
     /// Момент, отстоящий от date на minutes минут (с обнулением секунд).
     static func date(_ date: Date, plusMinutes minutes: Int) -> Date {
-        let cal = calendar
-        let base = cal.date(bySetting: .second, value: 0, of: date) ?? date
-        let truncated = cal.dateInterval(of: .minute, for: base)?.start ?? base
+        let truncated = calendar.dateInterval(of: .minute, for: date)?.start ?? date
         return truncated.addingTimeInterval(TimeInterval(minutes * 60))
     }
 
