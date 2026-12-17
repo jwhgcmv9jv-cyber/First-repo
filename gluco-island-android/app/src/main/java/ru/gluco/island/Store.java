@@ -1,0 +1,90 @@
+package ru.gluco.island;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+
+/** Хранилище последнего значения и настроек. Глюкоза хранится в мг/дл. */
+final class Store {
+    static final String PREFS = "gluco";
+
+    static final String K_MGDL = "mgdl";
+    static final String K_TIME = "time";
+    static final String K_SLOPE = "slope_name";
+    static final String K_PREV_MGDL = "prev_mgdl";
+    static final String K_PREV_TIME = "prev_time";
+
+    static final String K_ENABLED = "enabled";
+    static final String K_MMOL = "mmol";
+    static final String K_LOW = "low_mgdl";
+    static final String K_HIGH = "high_mgdl";
+    static final String K_Y = "offset_y";
+    static final String K_GAP = "camera_gap";
+
+    static final double MMOL = 18.0182;
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean mmol(Context c) { return prefs(c).getBoolean(K_MMOL, true); }
+    static int low(Context c) { return prefs(c).getInt(K_LOW, 70); }
+    static int high(Context c) { return prefs(c).getInt(K_HIGH, 180); }
+    static int offsetY(Context c) { return prefs(c).getInt(K_Y, 6); }
+    static int cameraGap(Context c) { return prefs(c).getInt(K_GAP, 36); }
+    static boolean enabled(Context c) { return prefs(c).getBoolean(K_ENABLED, false); }
+
+    /** Сохранить новое измерение; предыдущее сдвигается для расчёта дельты. */
+    static void saveReading(Context c, double mgdl, long time, String slopeName) {
+        SharedPreferences p = prefs(c);
+        long oldTime = p.getLong(K_TIME, 0);
+        if (time == oldTime) return;                 // дубликат
+        SharedPreferences.Editor e = p.edit();
+        if (oldTime > 0 && time > oldTime) {
+            e.putFloat(K_PREV_MGDL, p.getFloat(K_MGDL, 0f));
+            e.putLong(K_PREV_TIME, oldTime);
+        }
+        e.putFloat(K_MGDL, (float) mgdl);
+        e.putLong(K_TIME, time);
+        e.putString(K_SLOPE, slopeName == null ? "" : slopeName);
+        e.apply();
+    }
+
+    static String format(Context c, double mgdl) {
+        if (mmol(c)) return String.format(java.util.Locale.US, "%.1f", mgdl / MMOL);
+        return String.valueOf(Math.round(mgdl));
+    }
+
+    static String formatDelta(Context c, double dMgdl) {
+        String sign = dMgdl >= 0 ? "+" : "−";
+        double a = Math.abs(dMgdl);
+        if (mmol(c)) return sign + String.format(java.util.Locale.US, "%.1f", a / MMOL);
+        return sign + Math.round(a);
+    }
+
+    static String unit(Context c) { return mmol(c) ? "ммоль/л" : "мг/дл"; }
+
+    /** Стрелка тренда по названию наклона в формате xDrip. */
+    static String arrow(String slope) {
+        if (slope == null) return "";
+        switch (slope) {
+            case "DoubleUp": return "⇈";
+            case "SingleUp": return "↑";
+            case "FortyFiveUp": return "↗";
+            case "Flat": return "→";
+            case "FortyFiveDown": return "↘";
+            case "SingleDown": return "↓";
+            case "DoubleDown": return "⇊";
+            default: return "";
+        }
+    }
+
+    static int color(Context c, double mgdl, boolean stale) {
+        if (stale) return Color.rgb(140, 140, 140);
+        if (mgdl < low(c)) return Color.rgb(255, 69, 58);     // низкий
+        if (mgdl > high(c)) return Color.rgb(255, 176, 32);   // высокий
+        return Color.rgb(48, 209, 88);                        // в диапазоне
+    }
+
+    private Store() {}
+}

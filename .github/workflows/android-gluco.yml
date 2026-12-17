@@ -1,0 +1,49 @@
+name: Сборка Глюко‑остров (APK)
+
+on:
+  push:
+    paths:
+      - 'gluco-island-android/**'
+      - '.github/workflows/android-gluco.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Сборка APK
+        working-directory: gluco-island-android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Переименовать
+        run: cp gluco-island-android/app/build/outputs/apk/debug/app-debug.apk gluco-island.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gluco-island
+          path: gluco-island.apk
+
+      - name: Опубликовать в Releases (прямая ссылка на APK)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete gluco-island-latest --yes --cleanup-tag || true
+          gh release create gluco-island-latest gluco-island.apk \
+            --target "${{ github.sha }}" \
+            --title "Глюко‑остров (Android)" \
+            --notes "Динамический остров с уровнем глюкозы из JugglucoNG. Установите gluco-island.apk." \
+            --prerelease

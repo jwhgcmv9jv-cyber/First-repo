@@ -1,0 +1,452 @@
+package ru.gluco.island;
+
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.text.DateFormat;
+import java.util.Date;
+
+/**
+ * Foreground-служба, которая держит над экраном «динамический остров» —
+ * чёрную капсулу вокруг фронтальной камеры с уровнем глюкозы.
+ */
+public class IslandService extends Service
+        implements SharedPreferences.OnSharedPreferenceChangeListener {
+
+    static volatile boolean running = false;
+
+    private static final String CHANNEL = "island";
+    private static final int NOTIF_ID = 1;
+    private static final long STALE_MS = 11 * 60_000L;   // > 2 пропущенных замеров
+    private static final long AUTO_COLLAPSE_MS = 6000;
+
+    private WindowManager wm;
+    private WindowManager.LayoutParams lp;
+    private FrameLayout root;          // окно оверлея
+    private FrameLayout pill;          // сама капсула
+    private GradientDrawable pillBg;
+    private LinearLayout compact, expanded;
+    private View dot;
+    private TextView cValue, cArrow, cAge;
+    private TextView eValue, eUnit, eArrow, eDelta, eAge;
+    private boolean isExpanded = false;
+    private ValueAnimator sizeAnim;
+    private ObjectAnimator pulse;
+    private String lastNotifText = "";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            refresh();
+            handler.postDelayed(this, 15_000);
+        }
+    };
+    private final Runnable collapser = new Runnable() {
+        @Override public void run() { setExpanded(false); }
+    };
+
+    static void start(Context c) {
+        try {
+            c.startForegroundService(new Intent(c, IslandService.class));
+        } catch (RuntimeException e) {
+            // Android 12+ может запретить старт из фона — тогда служба поднимется
+            // при следующем открытии приложения или перезагрузке.
+        }
+    }
+
+    static void stop(Context c) {
+        c.stopService(new Intent(c, IslandService.class));
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        createChannel();
+        Notification n = buildNotification("Ожидание данных от JugglucoNG…");
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIF_ID, n);
+        }
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (Settings.canDrawOverlays(this)) addOverlay();
+        Store.prefs(this).registerOnSharedPreferenceChangeListener(this);
+        handler.post(ticker);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (root == null && Settings.canDrawOverlays(this)) addOverlay();
+        refresh();
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        handler.removeCallbacksAndMessages(null);
+        Store.prefs(this).unregisterOnSharedPreferenceChangeListener(this);
+        if (pulse != null) pulse.cancel();
+        if (root != null) {
+            try { wm.removeView(root); } catch (RuntimeException ignored) {}
+            root = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (Store.K_Y.equals(key) && root != null) {
+            lp.y = dp(Store.offsetY(this));
+            wm.updateViewLayout(root, lp);
+        }
+        if (Store.K_GAP.equals(key) && compact != null) {
+            View gap = compact.findViewWithTag("gap");
+            gap.getLayoutParams().width = dp(Store.cameraGap(this));
+            gap.requestLayout();
+        }
+        refresh();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        // В альбомной ориентации камера сбоку — прячем остров (видео, игры).
+        if (root != null) {
+            root.setVisibility(c.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    // ---------------------------------------------------------------- overlay
+
+    private void addOverlay() {
+        root = new FrameLayout(this);
+
+        pillBg = new GradientDrawable();
+        pillBg.setColor(Color.BLACK);
+        pill = new FrameLayout(this);
+        pill.setBackground(pillBg);
+        pill.setClipToOutline(true);
+        pill.setElevation(dp(4));
+
+        compact = buildCompact();
+        expanded = buildExpanded();
+        expanded.setAlpha(0f);
+        expanded.setVisibility(View.GONE);
+        pill.addView(compact, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
+        pill.addView(expanded, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        root.addView(pill, new FrameLayout.LayoutParams(dp(120), dp(32), Gravity.CENTER_HORIZONTAL));
+
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setExpanded(!isExpanded); }
+        });
+        pill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                Intent i = new Intent(IslandService.this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            }
+        });
+
+        lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.y = dp(Store.offsetY(this));
+        if (Build.VERSION.SDK_INT >= 28) {
+            // Разрешаем рисовать в зоне выреза под камеру.
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        wm.addView(root, lp);
+        onConfigurationChanged(getResources().getConfiguration());
+        refresh();
+    }
+
+    private LinearLayout buildCompact() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(14), 0, dp(14), 0);
+
+        dot = new View(this);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(Color.GRAY);
+        dot.setBackground(d);
+        l.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+
+        cValue = text(15, Color.WHITE, true);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vp.leftMargin = dp(6);
+        l.addView(cValue, vp);
+
+        View gap = new View(this);       // место под глазок камеры
+        gap.setTag("gap");
+        l.addView(gap, new LinearLayout.LayoutParams(dp(Store.cameraGap(this)), 1));
+
+        cArrow = text(16, Color.WHITE, true);
+        l.addView(cArrow);
+
+        cAge = text(12, Color.rgb(160, 160, 160), false);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.leftMargin = dp(5);
+        l.addView(cAge, ap);
+        return l;
+    }
+
+    private LinearLayout buildExpanded() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(22), dp(40), dp(22), dp(16));   // сверху — отступ под камеру
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.BOTTOM);
+        eValue = text(44, Color.WHITE, true);
+        row.addView(eValue);
+        eUnit = text(14, Color.rgb(170, 170, 170), false);
+        LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        up.leftMargin = dp(6);
+        up.bottomMargin = dp(9);
+        row.addView(eUnit, up);
+        View spacer = new View(this);
+        row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        eArrow = text(40, Color.WHITE, true);
+        row.addView(eArrow);
+        l.addView(row);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        eDelta = text(14, Color.WHITE, false);
+        row2.addView(eDelta);
+        View sp2 = new View(this);
+        row2.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
+        eAge = text(14, Color.rgb(170, 170, 170), false);
+        row2.addView(eAge);
+        l.addView(row2);
+        return l;
+    }
+
+    private void setExpanded(final boolean e) {
+        if (pill == null) return;
+        isExpanded = e;
+        handler.removeCallbacks(collapser);
+        if (e) handler.postDelayed(collapser, AUTO_COLLAPSE_MS);
+
+        final View show = e ? expanded : compact;
+        final View hide = e ? compact : expanded;
+        show.setVisibility(View.VISIBLE);
+        show.animate().alpha(1f).setDuration(220).setStartDelay(e ? 120 : 80).start();
+        hide.animate().alpha(0f).setDuration(120).setStartDelay(0).withEndAction(new Runnable() {
+            @Override public void run() {
+                // Пользователь мог успеть снова нажать — скрываем, только если вид всё ещё лишний.
+                if ((hide == compact) == isExpanded) hide.setVisibility(View.GONE);
+            }
+        }).start();
+
+        int[] target = targetSize(e);
+        animateSize(target[0], target[1], e ? dp(30) : target[1] / 2f, 380);
+    }
+
+    /** Размер капсулы для текущего содержимого. */
+    private int[] targetSize(boolean e) {
+        if (e) {
+            int w = Math.min(dp(320), getResources().getDisplayMetrics().widthPixels - dp(24));
+            expanded.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            return new int[]{w, expanded.getMeasuredHeight()};
+        }
+        compact.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(dp(32), View.MeasureSpec.EXACTLY));
+        return new int[]{compact.getMeasuredWidth(), dp(32)};
+    }
+
+    private void animateSize(int tw, int th, float tr, long ms) {
+        if (sizeAnim != null) sizeAnim.cancel();
+        final ViewGroup.LayoutParams p = pill.getLayoutParams();
+        final int w0 = p.width, h0 = p.height;
+        final float r0 = pillBg.getCornerRadius();
+        final int w1 = tw, h1 = th;
+        final float r1 = tr;
+        if (ms <= 0) {
+            p.width = w1; p.height = h1; pillBg.setCornerRadius(r1);
+            pill.setLayoutParams(p);
+            return;
+        }
+        sizeAnim = ValueAnimator.ofFloat(0f, 1f);
+        sizeAnim.setDuration(ms);
+        // Пружинистая кривая «как у острова»: быстрый старт, мягкий финиш с лёгким перелётом.
+        sizeAnim.setInterpolator(new PathInterpolator(0.3f, 1.25f, 0.4f, 1f));
+        sizeAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                float f = (float) a.getAnimatedValue();
+                p.width = Math.max(1, Math.round(w0 + (w1 - w0) * f));
+                p.height = Math.max(1, Math.round(h0 + (h1 - h0) * f));
+                pillBg.setCornerRadius(Math.max(0f, r0 + (r1 - r0) * f));
+                pill.setLayoutParams(p);
+            }
+        });
+        sizeAnim.start();
+    }
+
+    // ---------------------------------------------------------------- data
+
+    private void refresh() {
+        SharedPreferences p = Store.prefs(this);
+        long time = p.getLong(Store.K_TIME, 0);
+        double mgdl = p.getFloat(Store.K_MGDL, 0f);
+        String slope = p.getString(Store.K_SLOPE, "");
+        long now = System.currentTimeMillis();
+        boolean have = time > 0 && mgdl > 0;
+        boolean stale = !have || now - time > STALE_MS;
+        long ageMin = have ? Math.max(0, (now - time) / 60_000L) : -1;
+
+        String value = have ? Store.format(this, mgdl) : "––";
+        String arrow = stale ? "" : Store.arrow(slope);
+        int color = have ? Store.color(this, mgdl, stale) : Color.GRAY;
+
+        String delta = "";
+        long prevTime = p.getLong(Store.K_PREV_TIME, 0);
+        if (have && prevTime > 0 && time - prevTime < 16 * 60_000L) {
+            delta = Store.formatDelta(this, mgdl - p.getFloat(Store.K_PREV_MGDL, 0f));
+        }
+
+        updateNotification(have
+                ? value + " " + Store.unit(this) + " " + arrow
+                        + (delta.isEmpty() ? "" : "  (" + delta + ")")
+                        + (stale ? "  · нет новых данных" : "")
+                : "Ожидание данных от JugglucoNG…");
+
+        if (pill == null) return;
+
+        ((GradientDrawable) dot.getBackground()).setColor(color);
+        cValue.setText(value);
+        cValue.setTextColor(stale ? Color.rgb(160, 160, 160) : Color.WHITE);
+        cArrow.setText(arrow);
+        cArrow.setTextColor(color);
+        cArrow.setVisibility(arrow.isEmpty() ? View.GONE : View.VISIBLE);
+        cAge.setText(ageMin < 0 ? "" : ageMin + "′");
+
+        eValue.setText(value);
+        eValue.setTextColor(color);
+        eUnit.setText(Store.unit(this));
+        eArrow.setText(arrow);
+        eArrow.setTextColor(color);
+        eDelta.setText(delta.isEmpty() ? "" : delta + " за "
+                + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин");
+        eAge.setText(!have ? "нет данных"
+                : (ageMin == 0 ? "только что" : ageMin + " мин назад")
+                  + " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)));
+
+        // Низкий сахар — точка пульсирует.
+        boolean alarm = have && !stale && mgdl < Store.low(this);
+        if (alarm && pulse == null) {
+            pulse = ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.15f);
+            pulse.setDuration(600);
+            pulse.setRepeatMode(ValueAnimator.REVERSE);
+            pulse.setRepeatCount(ValueAnimator.INFINITE);
+            pulse.start();
+        } else if (!alarm && pulse != null) {
+            pulse.cancel();
+            pulse = null;
+            dot.setAlpha(1f);
+        }
+
+        // Подогнать ширину капсулы под новый текст.
+        if (sizeAnim == null || !sizeAnim.isRunning()) {
+            int[] t = targetSize(isExpanded);
+            boolean first = pill.getLayoutParams().width == dp(120) && !isExpanded;
+            animateSize(t[0], t[1], isExpanded ? dp(30) : t[1] / 2f, first ? 0 : 250);
+        }
+    }
+
+    // ---------------------------------------------------------------- notification
+
+    private void createChannel() {
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Глюко‑остров",
+                NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+    }
+
+    private Notification buildNotification(String text) {
+        PendingIntent pi = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setContentTitle("Глюкоза")
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    private void updateNotification(String text) {
+        if (text.equals(lastNotifText)) return;
+        lastNotifText = text;
+        getSystemService(NotificationManager.class).notify(NOTIF_ID, buildNotification(text));
+    }
+
+    // ---------------------------------------------------------------- utils
+
+    private TextView text(float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setSingleLine(true);
+        t.setIncludeFontPadding(false);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        return t;
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}
