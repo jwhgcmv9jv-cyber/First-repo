@@ -55,8 +55,9 @@ public class IslandService extends Service
     private GradientDrawable pillBg;
     private LinearLayout compact, expanded;
     private View dot;
-    private TextView cValue, cArrow, cAge;
-    private TextView eValue, eUnit, eArrow, eDelta, eAge;
+    private TextView cValue, cAge;
+    private TextView eValue, eUnit, eDelta, eAge;
+    private ArrowView cArrow, eArrow;
     private boolean isExpanded = false;
     private ValueAnimator sizeAnim;
     private ObjectAnimator pulse;
@@ -228,8 +229,8 @@ public class IslandService extends Service
         gap.setTag("gap");
         l.addView(gap, new LinearLayout.LayoutParams(dp(Store.cameraGap(this)), 1));
 
-        cArrow = text(16, Color.WHITE, true);
-        l.addView(cArrow);
+        cArrow = new ArrowView(this);
+        l.addView(cArrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
         cAge = text(12, Color.rgb(160, 160, 160), false);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
@@ -257,8 +258,8 @@ public class IslandService extends Service
         row.addView(eUnit, up);
         View spacer = new View(this);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        eArrow = text(40, Color.WHITE, true);
-        row.addView(eArrow);
+        eArrow = new ArrowView(this);
+        row.addView(eArrow, new LinearLayout.LayoutParams(dp(48), dp(48)));
         l.addView(row);
 
         LinearLayout row2 = new LinearLayout(this);
@@ -343,12 +344,37 @@ public class IslandService extends Service
         double mgdl = p.getFloat(Store.K_MGDL, 0f);
         String slope = p.getString(Store.K_SLOPE, "");
         long now = System.currentTimeMillis();
+
+        // Данные GlucoDataHandler: тренд (rate) и запасное значение глюкозы.
+        long gTime = p.getLong(Store.K_GDH_TIME, 0);
+        float gRate = p.getFloat(Store.K_GDH_RATE, Float.NaN);
+        float gMgdl = p.getFloat(Store.K_GDH_MGDL, 0f);
+        boolean gFresh = gTime > 0 && now - gTime <= STALE_MS;
+        // Значение — из JugglucoNG; если от него давно ничего нет, берём из GDH.
+        if ((time == 0 || now - time > STALE_MS) && gFresh && gMgdl > 0) {
+            mgdl = gMgdl;
+            time = gTime;
+            slope = "";
+        }
         boolean have = time > 0 && mgdl > 0;
         boolean stale = !have || now - time > STALE_MS;
         long ageMin = have ? Math.max(0, (now - time) / 60_000L) : -1;
 
         String value = have ? Store.format(this, mgdl) : "––";
         String arrow = stale ? "" : Store.arrow(slope);
+        // Стрелка — из GlucoDataHandler; если его данных нет — по наклону из xDrip.
+        float deg;
+        boolean twin;
+        if (gFresh && !Float.isNaN(gRate)) {
+            deg = Store.rateDegrees(gRate);
+            twin = Math.abs(gRate) >= 3f;
+            arrow = Math.abs(gRate) >= 3f ? (gRate > 0 ? "⇈" : "⇊")
+                    : deg > 60 ? "↑" : deg > 20 ? "↗" : deg >= -20 ? "→" : deg >= -60 ? "↘" : "↓";
+        } else {
+            deg = Store.slopeDegrees(slope);
+            twin = "DoubleUp".equals(slope) || "DoubleDown".equals(slope);
+        }
+        boolean hasArrow = !stale && !Float.isNaN(deg);
         int color = have ? Store.color(this, mgdl, stale) : Color.GRAY;
 
         String delta = "";
@@ -368,16 +394,13 @@ public class IslandService extends Service
         ((GradientDrawable) dot.getBackground()).setColor(color);
         cValue.setText(value);
         cValue.setTextColor(stale ? Color.rgb(160, 160, 160) : Color.WHITE);
-        cArrow.setText(arrow);
-        cArrow.setTextColor(color);
-        cArrow.setVisibility(arrow.isEmpty() ? View.GONE : View.VISIBLE);
+        cArrow.set(hasArrow, hasArrow ? deg : 0f, twin, color);
         cAge.setText(ageMin < 0 ? "" : ageMin + "′");
 
         eValue.setText(value);
         eValue.setTextColor(color);
         eUnit.setText(Store.unit(this));
-        eArrow.setText(arrow);
-        eArrow.setTextColor(color);
+        eArrow.set(hasArrow, hasArrow ? deg : 0f, twin, color);
         eDelta.setText(delta.isEmpty() ? "" : delta + " за "
                 + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин");
         eAge.setText(!have ? "нет данных"

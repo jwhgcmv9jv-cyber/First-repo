@@ -14,6 +14,13 @@ final class Store {
     static final String K_PREV_MGDL = "prev_mgdl";
     static final String K_PREV_TIME = "prev_time";
 
+    static final String K_GDH_RATE = "gdh_rate";
+    static final String K_GDH_MGDL = "gdh_mgdl";
+    static final String K_GDH_TIME = "gdh_time";
+    static final String K_HIDE = "hide_notifications";
+    static final String K_HIDE_J = "hide_status_juggluco";
+    static final String K_HIDE_G = "hide_status_gdh";
+
     static final String K_ENABLED = "enabled";
     static final String K_MMOL = "mmol";
     static final String K_LOW = "low_mgdl";
@@ -77,6 +84,24 @@ final class Store {
             case "DoubleDown": return "⇊";
             default: return "";
         }
+    }
+
+    /** Угол стрелки по наклону xDrip (запасной вариант, если нет данных GDH). */
+    static float slopeDegrees(String slope) {
+        if (slope == null) return Float.NaN;
+        switch (slope) {
+            case "DoubleUp": case "SingleUp": return 90f;
+            case "FortyFiveUp": return 45f;
+            case "Flat": return 0f;
+            case "FortyFiveDown": return -45f;
+            case "SingleDown": case "DoubleDown": return -90f;
+            default: return Float.NaN;
+        }
+    }
+
+    /** Угол как в GlucoDataHandler: rate ограничен ±2 и линейно переводится в ±90°. */
+    static float rateDegrees(float rate) {
+        return Math.max(-2f, Math.min(2f, rate)) / 2f * 90f;
     }
 
     static int color(Context c, double mgdl, boolean stale) {

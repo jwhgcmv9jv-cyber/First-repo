@@ -25,7 +25,8 @@ public class MainActivity extends Activity
 
     private LinearLayout col;
     private TextView status, last;
-    private Button overlayBtn, notifBtn, batteryBtn;
+    private Button overlayBtn, notifBtn, batteryBtn, listenerBtn;
+    private TextView gdhLine, hideStatus;
     private Switch enable;
 
     @Override
@@ -41,6 +42,7 @@ public class MainActivity extends Activity
         title("Глюко‑остров");
         last = label(28, Color.WHITE);
         status = label(14, Color.rgb(170, 170, 170));
+        gdhLine = label(14, Color.rgb(170, 170, 170));
 
         section("Разрешения");
         overlayBtn = button("Разрешить показ поверх других окон", new View.OnClickListener() {
@@ -63,6 +65,13 @@ public class MainActivity extends Activity
                 } catch (RuntimeException e) {
                     startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
                 }
+            }
+        });
+
+        listenerBtn = button("Доступ к уведомлениям (чтобы убрать их из шторки)",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
             }
         });
 
@@ -94,18 +103,40 @@ public class MainActivity extends Activity
         });
         col.addView(mmol);
 
+        Switch hide = new Switch(this);
+        hide.setText("Убирать уведомления JugglucoNG и GlucoDataHandler из шторки");
+        hide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        hide.setPadding(0, dp(8), 0, dp(8));
+        hide.setChecked(Store.prefs(this).getBoolean(Store.K_HIDE, true));
+        hide.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton c, boolean on) {
+                Store.prefs(MainActivity.this).edit().putBoolean(Store.K_HIDE, on).apply();
+            }
+        });
+        col.addView(hide);
+        hideStatus = label(14, Color.rgb(255, 190, 90));
+
         slider("Отступ сверху", Store.K_Y, 0, 120, Store.offsetY(this), " dp");
         slider("Промежуток под камеру", Store.K_GAP, 0, 90, Store.cameraGap(this), " dp");
         glucoseSlider("Нижняя граница", Store.K_LOW, 40, 120, Store.low(this));
         glucoseSlider("Верхняя граница", Store.K_HIGH, 120, 300, Store.high(this));
 
-        section("Как подключить JugglucoNG");
+        section("Как подключить");
         label(15, Color.rgb(210, 210, 210)).setText(
                 "1. Выдайте разрешения выше и включите «Показывать остров».\n"
-              + "2. Откройте JugglucoNG → меню → Настройки (Settings).\n"
-              + "3. Включите «xDrip broadcast» и в списке приложений отметьте «Глюко‑остров».\n"
-              + "4. Дождитесь следующего замера (обычно до 1–5 минут) — значение появится "
-              + "в капсуле у камеры.\n\n"
+              + "2. JugglucoNG → Настройки → включите «xDrip broadcast» и отметьте "
+              + "«Глюко‑остров» — это значение слева.\n"
+              + "3. GlucoDataHandler → Настройки → Передача данных (Forward values) → "
+              + "«Glucodata broadcast» → отметьте «Глюко‑остров» — это стрелка справа.\n"
+              + "4. Дождитесь следующего замера (1–5 мин).\n\n"
+              + "Уведомления из шторки: дайте «Доступ к уведомлениям». Если кнопка в настройках "
+              + "Android серая («Ограниченная настройка»): Настройки → Приложения → "
+              + "Глюко‑остров → ⋮ (вверху справа) → «Разрешить ограниченные настройки», "
+              + "затем повторите.\n"
+              + "Постоянные уведомления работающих служб Android может не дать убрать "
+              + "стороннему приложению — тогда выше появится предупреждение. В этом случае "
+              + "зажмите уведомление в шторке → «Выключить уведомления» для этой категории. "
+              + "Данные в остров идут не через уведомления, поэтому остров продолжит работать.\n\n"
               + "Нажатие на остров — развернуть, долгое нажатие — открыть настройки. "
               + "Если нажатия не срабатывают, опустите остров ползунком «Отступ сверху»: "
               + "строка состояния перехватывает касания.\n\n"
@@ -128,6 +159,7 @@ public class MainActivity extends Activity
         batteryBtn.setVisibility(pm.isIgnoringBatteryOptimizations(getPackageName())
                 ? View.GONE : View.VISIBLE);
         enable.setEnabled(overlay);
+        listenerBtn.setVisibility(listenerEnabled() ? View.GONE : View.VISIBLE);
         if (overlay && Store.enabled(this)) IslandService.start(this);
         showLast();
     }
@@ -140,11 +172,35 @@ public class MainActivity extends Activity
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences p, String key) {
-        if (Store.K_TIME.equals(key)) showLast();
+        showLast();
+    }
+
+    private boolean listenerEnabled() {
+        String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return s != null && s.contains(getPackageName());
+    }
+
+    private static String hideText(String name, String v) {
+        if (v == null || v.isEmpty()) return "";
+        int i = v.lastIndexOf('|');
+        String how = i >= 0 ? v.substring(i + 1) : v;
+        if ("FAIL".equals(how)) return "⚠ " + name + ": Android не даёт убрать это постоянное "
+                + "уведомление — отключите его вручную (зажать в шторке → Выключить).\n";
+        return name + ": уведомление " + how + ".\n";
     }
 
     private void showLast() {
         SharedPreferences p = Store.prefs(this);
+        long gt = p.getLong(Store.K_GDH_TIME, 0);
+        float rate = p.getFloat(Store.K_GDH_RATE, Float.NaN);
+        gdhLine.setText(gt == 0 ? "GlucoDataHandler: данных пока нет"
+                : "GlucoDataHandler: тренд " + (Float.isNaN(rate) ? "нет" :
+                    String.format(java.util.Locale.US, "%+.1f", rate))
+                  + ", " + Math.max(0, (System.currentTimeMillis() - gt) / 60_000L) + " мин назад");
+        String hs = hideText("JugglucoNG", p.getString(Store.K_HIDE_J, ""))
+                + hideText("GlucoDataHandler", p.getString(Store.K_HIDE_G, ""));
+        hideStatus.setText(hs.trim());
+        hideStatus.setVisibility(hs.isEmpty() ? View.GONE : View.VISIBLE);
         long t = p.getLong(Store.K_TIME, 0);
         if (t == 0) {
             last.setText("Данных пока нет");

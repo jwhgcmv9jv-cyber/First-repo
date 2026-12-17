@@ -41,6 +41,26 @@
             </intent-filter>
         </receiver>
 
+        <!-- GlucoDataHandler: Передача данных → Glucodata broadcast → отметить это приложение -->
+        <receiver
+            android:name=".GdhReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="glucodata.Minute" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Убирает уведомления JugglucoNG / GlucoDataHandler из шторки -->
+        <service
+            android:name=".HiderService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
