@@ -1,5 +1,7 @@
 package ru.gluco.island;
 
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
@@ -15,7 +17,9 @@ import android.service.notification.StatusBarNotification;
  */
 public class HiderService extends NotificationListenerService {
     static volatile boolean connected = false;
-    private static final long SNOOZE_MS = 365L * 24 * 3600 * 1000;
+    // Откладываем ненадолго и повторяем при каждом обновлении: если выключить
+    // скрытие или удалить приложение, уведомления вернутся сами не позже чем через 30 мин.
+    private static final long SNOOZE_MS = 30L * 60 * 1000;
 
     static boolean isGdh(String pkg) {
         return pkg != null && pkg.contains("glucodatahandler");
@@ -48,22 +52,43 @@ public class HiderService extends NotificationListenerService {
         if (!j && !g) return;
         if (!Store.prefs(this).getBoolean(Store.K_HIDE, true)) return;
         if (!Store.enabled(this)) return;           // острова нет — не прячем
+        if (!isQuietStatus(sbn)) return;            // тревоги и всё прочее не трогаем
 
         String how;
         try {
-            if (sbn.isClearable()) {
-                cancelNotification(sbn.getKey());
-                how = "убрано";
-            } else {
-                snoozeNotification(sbn.getKey(), SNOOZE_MS);
-                how = stillVisible(sbn.getKey()) ? "FAIL" : "отложено";
-            }
+            snoozeNotification(sbn.getKey(), SNOOZE_MS);
+            how = stillVisible(sbn.getKey()) ? "FAIL" : "скрыто";
         } catch (RuntimeException e) {
             how = "FAIL";
         }
         Store.prefs(this).edit()
                 .putString(j ? Store.K_HIDE_J : Store.K_HIDE_G, pkg + "|" + how)
                 .apply();
+    }
+
+    /**
+     * Только постоянное тихое уведомление со значением. Никогда не трогаем
+     * тревоги (низкий/высокий сахар, потеря сенсора): категория ALARM/CALL,
+     * полноэкранный интент, звук/вибрация или канал важности HIGH и выше.
+     * Удаление (cancel) не используется вовсе — только временное откладывание.
+     */
+    private boolean isQuietStatus(StatusBarNotification sbn) {
+        if (!sbn.isOngoing()) return false;
+        Notification n = sbn.getNotification();
+        if (n == null) return false;
+        if (Notification.CATEGORY_ALARM.equals(n.category)
+                || Notification.CATEGORY_CALL.equals(n.category)
+                || Notification.CATEGORY_REMINDER.equals(n.category)) return false;
+        if (n.fullScreenIntent != null) return false;
+        if (n.sound != null || n.vibrate != null) return false;
+        try {
+            Ranking rk = new Ranking();
+            if (getCurrentRanking().getRanking(sbn.getKey(), rk)
+                    && rk.getImportance() >= NotificationManager.IMPORTANCE_HIGH) return false;
+        } catch (RuntimeException e) {
+            return false;                           // не уверены — не трогаем
+        }
+        return true;
     }
 
     private boolean stillVisible(String key) {
