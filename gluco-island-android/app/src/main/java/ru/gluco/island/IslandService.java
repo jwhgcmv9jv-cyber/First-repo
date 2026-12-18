@@ -3,10 +3,10 @@ package ru.gluco.island;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -43,7 +43,6 @@ public class IslandService extends Service
 
     static volatile boolean running = false;
 
-    private static final String CHANNEL = "island";
     private static final int NOTIF_ID = 1;
     private static final long STALE_MS = 11 * 60_000L;   // > 2 пропущенных замеров
     private static final long AUTO_COLLAPSE_MS = 6000;
@@ -93,8 +92,9 @@ public class IslandService extends Service
     public void onCreate() {
         super.onCreate();
         running = true;
-        createChannel();
-        Notification n = buildNotification("Ожидание данных от JugglucoNG…");
+        LockNotifier.createChannel(this);
+        Notification n = LockNotifier.build(this, false, "––", "", "", Float.NaN, false,
+                Color.GRAY, "Ожидание данных от JugglucoNG…", 0);
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
@@ -104,7 +104,18 @@ public class IslandService extends Service
         if (Settings.canDrawOverlays(this)) addOverlay();
         Store.prefs(this).registerOnSharedPreferenceChangeListener(this);
         handler.post(ticker);
+        // Экран включили / разблокировали — сразу перерисовать (возраст замера, цвет).
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(screenReceiver, f);
     }
+
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            handler.removeCallbacks(ticker);
+            handler.post(ticker);
+        }
+    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -118,6 +129,7 @@ public class IslandService extends Service
         running = false;
         handler.removeCallbacksAndMessages(null);
         Store.prefs(this).unregisterOnSharedPreferenceChangeListener(this);
+        try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
         if (pulse != null) pulse.cancel();
         if (root != null) {
             try { wm.removeView(root); } catch (RuntimeException ignored) {}
@@ -383,11 +395,11 @@ public class IslandService extends Service
             delta = Store.formatDelta(this, mgdl - p.getFloat(Store.K_PREV_MGDL, 0f));
         }
 
-        updateNotification(have
-                ? value + " " + Store.unit(this) + " " + arrow
-                        + (delta.isEmpty() ? "" : "  (" + delta + ")")
-                        + (stale ? "  · нет новых данных" : "")
-                : "Ожидание данных от JugglucoNG…");
+        String sub = !have ? "Ожидание данных от JugglucoNG…"
+                : stale ? "нет новых данных"
+                : delta.isEmpty() ? "" : delta + " за "
+                        + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин";
+        updateNotification(have, value, arrow, hasArrow ? deg : Float.NaN, twin, color, sub, time);
 
         if (pill == null) return;
 
@@ -431,30 +443,13 @@ public class IslandService extends Service
 
     // ---------------------------------------------------------------- notification
 
-    private void createChannel() {
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Глюко‑остров",
-                NotificationManager.IMPORTANCE_LOW);
-        ch.setShowBadge(false);
-        getSystemService(NotificationManager.class).createNotificationChannel(ch);
-    }
-
-    private Notification buildNotification(String text) {
-        PendingIntent pi = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle("Глюкоза")
-                .setContentText(text)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pi)
-                .build();
-    }
-
-    private void updateNotification(String text) {
-        if (text.equals(lastNotifText)) return;
-        lastNotifText = text;
-        getSystemService(NotificationManager.class).notify(NOTIF_ID, buildNotification(text));
+    private void updateNotification(boolean have, String value, String arrow, float deg,
+                                    boolean twin, int color, String sub, long time) {
+        String key = have + value + arrow + deg + twin + color + sub + time + Store.unit(this);
+        if (key.equals(lastNotifText)) return;
+        lastNotifText = key;
+        getSystemService(NotificationManager.class).notify(NOTIF_ID, LockNotifier.build(this,
+                have, value, Store.unit(this), arrow, deg, twin, color, sub, time));
     }
 
     // ---------------------------------------------------------------- utils
