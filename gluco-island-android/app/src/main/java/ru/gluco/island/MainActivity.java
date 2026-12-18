@@ -25,7 +25,7 @@ public class MainActivity extends Activity
 
     private LinearLayout col;
     private TextView status, last;
-    private Button overlayBtn, notifBtn, batteryBtn, listenerBtn;
+    private Button overlayBtn, notifBtn, batteryBtn, listenerBtn, accessBtn;
     private TextView gdhLine, hideStatus;
     private Switch enable;
 
@@ -65,6 +65,13 @@ public class MainActivity extends Activity
                 } catch (RuntimeException e) {
                     startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
                 }
+            }
+        });
+
+        accessBtn = button("Включить нажатия на островок (Спец. возможности)",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
 
@@ -152,8 +159,12 @@ public class MainActivity extends Activity
               + "зажмите уведомление в шторке → «Выключить уведомления» для этой категории. "
               + "Данные в остров идут не через уведомления, поэтому остров продолжит работать.\n\n"
               + "Нажатие на остров: без VPN — открыть JugglucoNG, при VPN — развернуть. Долгое нажатие — настройки. "
-              + "Если нажатия не срабатывают, опустите остров ползунком «Отступ сверху»: "
-              + "строка состояния перехватывает касания.\n\n"
+              + "Чтобы нажатия работали, включите «Спец. возможности» → Установленные приложения → "
+              + "Глюко‑остров. Без этого строка состояния забирает касания у капсулы. "
+              + "Если переключатель серый — Приложения → Глюко‑остров → ⋮ → «Разрешить ограниченные "
+              + "настройки». "
+              + "Без спец. возможностей можно опустить остров ползунком «Отступ сверху» "
+              + "ниже строки состояния.\n\n"
               + "На Samsung также: Настройки → Приложения → Глюко‑остров → Батарея → "
               + "«Без ограничений», иначе One UI может выгрузить службу.");
 
@@ -172,9 +183,11 @@ public class MainActivity extends Activity
         PowerManager pm = getSystemService(PowerManager.class);
         batteryBtn.setVisibility(pm.isIgnoringBatteryOptimizations(getPackageName())
                 ? View.GONE : View.VISIBLE);
-        enable.setEnabled(overlay);
+        boolean access = IslandAccess.instance != null;
+        accessBtn.setVisibility(access ? View.GONE : View.VISIBLE);
+        enable.setEnabled(overlay || access);
         listenerBtn.setVisibility(listenerEnabled() ? View.GONE : View.VISIBLE);
-        if (overlay && Store.enabled(this)) IslandService.start(this);
+        if ((overlay || access) && Store.enabled(this)) IslandService.start(this);
         showLast();
     }
 

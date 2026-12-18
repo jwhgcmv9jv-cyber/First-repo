@@ -42,6 +42,26 @@ public class IslandService extends Service
         implements SharedPreferences.OnSharedPreferenceChangeListener {
 
     static volatile boolean running = false;
+    private static volatile IslandService self;
+    /** Контекст, в котором создаётся окно: служба спец. возможностей или эта служба. */
+    private Context ui;
+    private WindowManager wmUsed;
+
+    /** Перенести капсулу в окно спец. возможностей (или обратно), когда та включилась/выключилась. */
+    static void rebuildNow() {
+        final IslandService s = self;
+        if (s == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                if (s.root != null) s.rebuildOverlay();
+                else if (s.canShow()) s.addOverlay();
+            }
+        });
+    }
+
+    private boolean canShow() {
+        return IslandAccess.instance != null || Settings.canDrawOverlays(this);
+    }
 
     private static final int NOTIF_ID = 1;
     private static final long STALE_MS = 11 * 60_000L;   // > 2 пропущенных замеров
@@ -102,7 +122,8 @@ public class IslandService extends Service
             startForeground(NOTIF_ID, n);
         }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (Settings.canDrawOverlays(this)) addOverlay();
+        self = this;
+        if (canShow()) addOverlay();
         Store.prefs(this).registerOnSharedPreferenceChangeListener(this);
         handler.post(ticker);
         // Экран включили / разблокировали — сразу перерисовать (возраст замера, цвет).
@@ -135,7 +156,7 @@ public class IslandService extends Service
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (root == null && Settings.canDrawOverlays(this)) addOverlay();
+        if (root == null && canShow()) addOverlay();
         refresh();
         return START_STICKY;
     }
@@ -143,13 +164,14 @@ public class IslandService extends Service
     @Override
     public void onDestroy() {
         running = false;
+        self = null;
         handler.removeCallbacksAndMessages(null);
         Store.prefs(this).unregisterOnSharedPreferenceChangeListener(this);
         try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
         try { unregisterReceiver(mivoReceiver); } catch (RuntimeException ignored) {}
         if (pulse != null) pulse.cancel();
         if (root != null) {
-            try { wm.removeView(root); } catch (RuntimeException ignored) {}
+            try { wmUsed.removeView(root); } catch (RuntimeException ignored) {}
             root = null;
         }
         super.onDestroy();
@@ -165,7 +187,7 @@ public class IslandService extends Service
         }
         if (Store.K_Y.equals(key) && root != null) {
             lp.y = dp(Store.offsetY(this));
-            wm.updateViewLayout(root, lp);
+            wmUsed.updateViewLayout(root, lp);
         }
         if (Store.K_GAP.equals(key) && compact != null) {
             View gap = compact.findViewWithTag("gap");
@@ -195,11 +217,14 @@ public class IslandService extends Service
     // ---------------------------------------------------------------- overlay
 
     private void addOverlay() {
-        root = new FrameLayout(this);
+        IslandAccess acc = IslandAccess.instance;
+        ui = acc != null ? acc : this;
+        wmUsed = (WindowManager) ui.getSystemService(WINDOW_SERVICE);
+        root = new FrameLayout(ui);
 
         pillBg = new GradientDrawable();
         pillBg.setColor(Color.BLACK);
-        pill = new FrameLayout(this);
+        pill = new FrameLayout(ui);
         pill.setBackground(pillBg);
         pill.setClipToOutline(true);
         pill.setElevation(dp(4));
@@ -238,7 +263,8 @@ public class IslandService extends Service
         lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                acc != null ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -250,18 +276,29 @@ public class IslandService extends Service
             lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        wm.addView(root, lp);
+        try {
+            wmUsed.addView(root, lp);
+        } catch (RuntimeException e) {
+            // Окно спец. возможностей не создалось — пробуем обычный оверлей.
+            root = null;
+            pill = null;
+            if (acc != null && Settings.canDrawOverlays(this)) {
+                IslandAccess.instance = null;
+                addOverlay();
+            }
+            return;
+        }
         onConfigurationChanged(getResources().getConfiguration());
         refresh();
     }
 
     private LinearLayout buildCompact() {
-        LinearLayout l = new LinearLayout(this);
+        LinearLayout l = new LinearLayout(ui);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setPadding(dp(Store.padding(this)), 0, dp(Store.padding(this)), 0);
 
-        dot = new View(this);
+        dot = new View(ui);
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(Color.GRAY);
@@ -274,11 +311,11 @@ public class IslandService extends Service
         vp.leftMargin = dp(6);
         l.addView(cValue, vp);
 
-        View gap = new View(this);       // место под глазок камеры
+        View gap = new View(ui);       // место под глазок камеры
         gap.setTag("gap");
         l.addView(gap, new LinearLayout.LayoutParams(dp(Store.cameraGap(this)), 1));
 
-        cArrow = new ArrowView(this);
+        cArrow = new ArrowView(ui);
         l.addView(cArrow, new LinearLayout.LayoutParams(sdp(20), sdp(20)));
 
         cAge = text(12, Color.rgb(160, 160, 160), false);
@@ -290,11 +327,11 @@ public class IslandService extends Service
     }
 
     private LinearLayout buildExpanded() {
-        LinearLayout l = new LinearLayout(this);
+        LinearLayout l = new LinearLayout(ui);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(22), dp(40), dp(22), dp(16));   // сверху — отступ под камеру
 
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row = new LinearLayout(ui);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.BOTTOM);
         eValue = text(44, Color.WHITE, true);
@@ -305,17 +342,17 @@ public class IslandService extends Service
         up.leftMargin = dp(6);
         up.bottomMargin = dp(9);
         row.addView(eUnit, up);
-        View spacer = new View(this);
+        View spacer = new View(ui);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        eArrow = new ArrowView(this);
+        eArrow = new ArrowView(ui);
         row.addView(eArrow, new LinearLayout.LayoutParams(sdp(48), sdp(48)));
         l.addView(row);
 
-        LinearLayout row2 = new LinearLayout(this);
+        LinearLayout row2 = new LinearLayout(ui);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         eDelta = text(14, Color.WHITE, false);
         row2.addView(eDelta);
-        View sp2 = new View(this);
+        View sp2 = new View(ui);
         row2.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
         eAge = text(14, Color.rgb(170, 170, 170), false);
         row2.addView(eAge);
@@ -494,7 +531,7 @@ public class IslandService extends Service
     // ---------------------------------------------------------------- utils
 
     private TextView text(float sp, int color, boolean bold) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(ui);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * Store.scale(this) / 100f);
         t.setTextColor(color);
         t.setSingleLine(true);
@@ -542,7 +579,7 @@ public class IslandService extends Service
         if (pulse != null) { pulse.cancel(); pulse = null; }
         handler.removeCallbacks(collapser);
         isExpanded = false;
-        try { wm.removeView(root); } catch (RuntimeException ignored) {}
+        try { wmUsed.removeView(root); } catch (RuntimeException ignored) {}
         root = null;
         pill = null;
         addOverlay();
