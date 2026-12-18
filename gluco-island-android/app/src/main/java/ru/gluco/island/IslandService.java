@@ -241,22 +241,35 @@ public class IslandService extends Service
                 Gravity.CENTER));
         root.addView(pill, new FrameLayout.LayoutParams(dp(120), pillH(), Gravity.CENTER_HORIZONTAL));
 
-        pill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                // VPN выключен — открываем JugglucoNG; при VPN (или если его не нашли) — разворачиваем.
+        // Нажатие: без VPN — открыть JugglucoNG, при VPN — развернуть.
+        // Двойное нажатие — развернуть/свернуть. Долгое — настройки.
+        final android.view.GestureDetector gd = new android.view.GestureDetector(ui,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(android.view.MotionEvent e) { return true; }
+
+            @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e) {
                 if (!Mivo.vpnActive(IslandService.this) && openJuggluco()) {
                     if (isExpanded) setExpanded(false);
-                    return;
+                } else {
+                    setExpanded(!isExpanded);
                 }
-                setExpanded(!isExpanded);
+                return true;
             }
-        });
-        pill.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
+
+            @Override public boolean onDoubleTap(android.view.MotionEvent e) {
+                setExpanded(!isExpanded);
+                return true;
+            }
+
+            @Override public void onLongPress(android.view.MotionEvent e) {
                 Intent i = new Intent(IslandService.this, MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
-                return true;
+            }
+        });
+        pill.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                return gd.onTouchEvent(e);
             }
         });
 
