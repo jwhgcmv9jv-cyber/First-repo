@@ -28,6 +28,12 @@ final class Store {
     static final String K_Y = "offset_y";
     static final String K_GAP = "camera_gap";
 
+    static final String K_H = "pill_height";       // высота капсулы, dp
+    static final String K_SCALE = "text_scale";    // размер текста и стрелок, %
+    static final String K_PAD = "pill_padding";    // поля по краям капсулы, dp
+    static final String K_EW = "expanded_width";   // ширина развёрнутого острова, dp
+    static final String[] SIZE_KEYS = {K_H, K_SCALE, K_PAD, K_EW};
+
     static final double MMOL = 18.0182;
 
     static SharedPreferences prefs(Context c) {
@@ -39,6 +45,11 @@ final class Store {
     static int high(Context c) { return prefs(c).getInt(K_HIGH, 180); }
     static int offsetY(Context c) { return prefs(c).getInt(K_Y, 6); }
     static int cameraGap(Context c) { return prefs(c).getInt(K_GAP, 36); }
+    static int height(Context c) { return prefs(c).getInt(K_H, 32); }
+    static int scale(Context c) { return prefs(c).getInt(K_SCALE, 100); }
+    static int padding(Context c) { return prefs(c).getInt(K_PAD, 14); }
+    static int expandedWidth(Context c) { return prefs(c).getInt(K_EW, 320); }
+
     static boolean enabled(Context c) { return prefs(c).getBoolean(K_ENABLED, false); }
 
     /** Сохранить новое измерение; предыдущее сдвигается для расчёта дельты. */

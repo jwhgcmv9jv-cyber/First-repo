@@ -157,6 +157,12 @@ public class IslandService extends Service
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (java.util.Arrays.asList(Store.SIZE_KEYS).contains(key) && root != null) {
+            // Размеры поменялись — пересоздаём капсулу, когда ползунок остановится.
+            handler.removeCallbacks(rebuilder);
+            handler.postDelayed(rebuilder, 150);
+            return;
+        }
         if (Store.K_Y.equals(key) && root != null) {
             lp.y = dp(Store.offsetY(this));
             wm.updateViewLayout(root, lp);
@@ -208,7 +214,7 @@ public class IslandService extends Service
         pill.addView(expanded, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
-        root.addView(pill, new FrameLayout.LayoutParams(dp(120), dp(32), Gravity.CENTER_HORIZONTAL));
+        root.addView(pill, new FrameLayout.LayoutParams(dp(120), pillH(), Gravity.CENTER_HORIZONTAL));
 
         pill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setExpanded(!isExpanded); }
@@ -246,14 +252,14 @@ public class IslandService extends Service
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setPadding(dp(14), 0, dp(14), 0);
+        l.setPadding(dp(Store.padding(this)), 0, dp(Store.padding(this)), 0);
 
         dot = new View(this);
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(Color.GRAY);
         dot.setBackground(d);
-        l.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        l.addView(dot, new LinearLayout.LayoutParams(sdp(8), sdp(8)));
 
         cValue = text(15, Color.WHITE, true);
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
@@ -266,7 +272,7 @@ public class IslandService extends Service
         l.addView(gap, new LinearLayout.LayoutParams(dp(Store.cameraGap(this)), 1));
 
         cArrow = new ArrowView(this);
-        l.addView(cArrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        l.addView(cArrow, new LinearLayout.LayoutParams(sdp(20), sdp(20)));
 
         cAge = text(12, Color.rgb(160, 160, 160), false);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
@@ -295,7 +301,7 @@ public class IslandService extends Service
         View spacer = new View(this);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         eArrow = new ArrowView(this);
-        row.addView(eArrow, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row.addView(eArrow, new LinearLayout.LayoutParams(sdp(48), sdp(48)));
         l.addView(row);
 
         LinearLayout row2 = new LinearLayout(this);
@@ -334,14 +340,14 @@ public class IslandService extends Service
     /** Размер капсулы для текущего содержимого. */
     private int[] targetSize(boolean e) {
         if (e) {
-            int w = Math.min(dp(320), getResources().getDisplayMetrics().widthPixels - dp(24));
+            int w = Math.min(dp(Store.expandedWidth(this)), getResources().getDisplayMetrics().widthPixels - dp(24));
             expanded.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             return new int[]{w, expanded.getMeasuredHeight()};
         }
         compact.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(dp(32), View.MeasureSpec.EXACTLY));
-        return new int[]{compact.getMeasuredWidth(), dp(32)};
+                View.MeasureSpec.makeMeasureSpec(pillH(), View.MeasureSpec.EXACTLY));
+        return new int[]{compact.getMeasuredWidth(), pillH()};
     }
 
     private void animateSize(int tw, int th, float tr, long ms) {
@@ -482,12 +488,32 @@ public class IslandService extends Service
 
     private TextView text(float sp, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * Store.scale(this) / 100f);
         t.setTextColor(color);
         t.setSingleLine(true);
         t.setIncludeFontPadding(false);
         if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         return t;
+    }
+
+    private int pillH() { return dp(Store.height(this)); }
+
+    /** dp с учётом настройки «Размер текста и стрелок». */
+    private int sdp(float v) { return dp(v * Store.scale(this) / 100f); }
+
+    private final Runnable rebuilder = new Runnable() {
+        @Override public void run() { if (root != null) rebuildOverlay(); }
+    };
+
+    private void rebuildOverlay() {
+        if (sizeAnim != null) sizeAnim.cancel();
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+        handler.removeCallbacks(collapser);
+        isExpanded = false;
+        try { wm.removeView(root); } catch (RuntimeException ignored) {}
+        root = null;
+        pill = null;
+        addOverlay();
     }
 
     private int dp(float v) {

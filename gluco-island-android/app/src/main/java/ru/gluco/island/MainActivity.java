@@ -118,6 +118,20 @@ public class MainActivity extends Activity
 
         slider("Отступ сверху", Store.K_Y, 0, 120, Store.offsetY(this), " dp");
         slider("Промежуток под камеру", Store.K_GAP, 0, 90, Store.cameraGap(this), " dp");
+
+        section("Размеры островка");
+        slider("Высота капсулы", Store.K_H, 20, 60, Store.height(this), " dp");
+        slider("Размер текста и стрелок", Store.K_SCALE, 60, 160, Store.scale(this), " %");
+        slider("Поля по краям", Store.K_PAD, 4, 40, Store.padding(this), " dp");
+        slider("Ширина развёрнутого", Store.K_EW, 200, 420, Store.expandedWidth(this), " dp");
+        button("Сбросить размеры", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SharedPreferences.Editor e = Store.prefs(MainActivity.this).edit();
+                for (String k : Store.SIZE_KEYS) e.remove(k);
+                e.remove(Store.K_Y).remove(Store.K_GAP).apply();
+                recreate();
+            }
+        });
         glucoseSlider("Нижняя граница", Store.K_LOW, 40, 120, Store.low(this));
         glucoseSlider("Верхняя граница", Store.K_HIGH, 120, 300, Store.high(this));
 
