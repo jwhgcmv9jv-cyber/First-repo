@@ -79,6 +79,8 @@ public class IslandService extends Service
     private ArrowView cArrow, eArrow;
     private boolean isExpanded = false;
     private boolean mivoActive = false;   // на экране общий островок Mivo+
+    private long mivoTime = 0;            // когда Mivo последний раз сообщил состояние
+    private android.net.ConnectivityManager.NetworkCallback vpnCallback;
     private ValueAnimator sizeAnim;
     private ObjectAnimator pulse;
     private String lastNotifText = "";
@@ -137,11 +139,37 @@ public class IslandService extends Service
         } else {
             registerReceiver(mivoReceiver, mf);
         }
+        // Служба (пере)запустилась при включённом VPN Mivo+: его островок, скорее всего, уже
+        // на экране, а сообщает он только об изменениях — сразу прячем свою капсулу.
+        if (Mivo.vpnActive(this)
+                && getPackageManager().getLaunchIntentForPackage(Mivo.PKG) != null) {
+            mivoActive = true;
+            mivoTime = System.currentTimeMillis();
+            applyVisibility();
+        }
+        // VPN включился/выключился — пересчитать видимость сразу, а не через 15 с.
+        try {
+            android.net.ConnectivityManager cm =
+                    getSystemService(android.net.ConnectivityManager.class);
+            vpnCallback = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network n) { post(); }
+                @Override public void onLost(android.net.Network n) { post(); }
+                private void post() {
+                    handler.post(new Runnable() { @Override public void run() { applyVisibility(); } });
+                    handler.postDelayed(new Runnable() { @Override public void run() { applyVisibility(); } }, 1500);
+                }
+            };
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                    .removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build(), vpnCallback);
+        } catch (RuntimeException ignored) {}
     }
 
     private final BroadcastReceiver mivoReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             mivoActive = i.getBooleanExtra("active", false);
+            mivoTime = System.currentTimeMillis();
             if (mivoActive) setExpanded(false);
             applyVisibility();
         }
@@ -169,6 +197,12 @@ public class IslandService extends Service
         Store.prefs(this).unregisterOnSharedPreferenceChangeListener(this);
         try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
         try { unregisterReceiver(mivoReceiver); } catch (RuntimeException ignored) {}
+        if (vpnCallback != null) {
+            try {
+                getSystemService(android.net.ConnectivityManager.class)
+                        .unregisterNetworkCallback(vpnCallback);
+            } catch (RuntimeException ignored) {}
+        }
         if (pulse != null) pulse.cancel();
         if (root != null) {
             try { wmUsed.removeView(root); } catch (RuntimeException ignored) {}
@@ -206,12 +240,28 @@ public class IslandService extends Service
     /** Прячем остров в альбомной ориентации и пока показан общий островок Mivo+. */
     private void applyVisibility() {
         if (root == null) return;
-        // Страховка: если Mivo не успел сообщить «убран» (например, его выгрузили),
-        // а VPN уже выключен — островка Mivo точно нет, показываем свой.
-        if (mivoActive && !Mivo.vpnActive(this)) mivoActive = false;
+        boolean vpn = Mivo.vpnActive(this);
+        // Mivo сообщает «показан» иногда раньше, чем VPN появляется в системе, — первые 20 с
+        // верим ему на слово. Потом, если VPN так и нет (Mivo выгрузили и он не успел сказать
+        // «убран»), показываем свою капсулу, чтобы сахар не пропал с экрана.
+        boolean mivoShown = mivoActive
+                && (vpn || System.currentTimeMillis() - mivoTime < 20_000L);
         boolean landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
-        root.setVisibility(landscape || mivoActive ? View.GONE : View.VISIBLE);
+        setHidden(landscape || mivoShown);
+    }
+
+    /**
+     * Спрятать капсулу целиком: не только сделать невидимой, но и пропускать касания
+     * насквозь. Иначе пустое окно над камерой забирает нажатия у островка Mivo.
+     */
+    private void setHidden(boolean hidden) {
+        int f = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        boolean was = (lp.flags & f) != 0;
+        root.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (was == hidden) return;
+        if (hidden) lp.flags |= f; else lp.flags &= ~f;
+        try { wmUsed.updateViewLayout(root, lp); } catch (RuntimeException ignored) {}
     }
 
     // ---------------------------------------------------------------- overlay
