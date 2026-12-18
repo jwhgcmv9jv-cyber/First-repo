@@ -217,7 +217,14 @@ public class IslandService extends Service
         root.addView(pill, new FrameLayout.LayoutParams(dp(120), pillH(), Gravity.CENTER_HORIZONTAL));
 
         pill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setExpanded(!isExpanded); }
+            @Override public void onClick(View v) {
+                // VPN выключен — открываем JugglucoNG; при VPN (или если его не нашли) — разворачиваем.
+                if (!Mivo.vpnActive(IslandService.this) && openJuggluco()) {
+                    if (isExpanded) setExpanded(false);
+                    return;
+                }
+                setExpanded(!isExpanded);
+            }
         });
         pill.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
@@ -494,6 +501,31 @@ public class IslandService extends Service
         t.setIncludeFontPadding(false);
         if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         return t;
+    }
+
+    /** Открыть JugglucoNG (если установлено несколько Juggluco — предпочитаем «NG»). */
+    private boolean openJuggluco() {
+        android.content.pm.PackageManager pm = getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String best = null;
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+            String pkg = ri.activityInfo.packageName;
+            String label = String.valueOf(ri.loadLabel(pm));
+            boolean jug = HiderService.isJuggluco(pkg) || label.toLowerCase().contains("juggluco");
+            if (!jug) continue;
+            if (best == null || label.toUpperCase().contains("NG") || pkg.toLowerCase().contains("ng")) {
+                best = pkg;
+            }
+        }
+        if (best == null) return false;
+        Intent i = pm.getLaunchIntentForPackage(best);
+        if (i == null) return false;
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private int pillH() { return dp(Store.height(this)); }
