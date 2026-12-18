@@ -542,7 +542,21 @@ public class IslandService extends Service
 
     /** Открыть JugglucoNG (если установлено несколько Juggluco — предпочитаем «NG»). */
     private boolean openJuggluco() {
-        android.content.pm.PackageManager pm = getPackageManager();
+        String pkg = jugglucoPackage(this);
+        if (pkg == null) return false;
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Пакет JugglucoNG (если установлено несколько Juggluco — предпочитаем «NG»), или null. */
+    static String jugglucoPackage(Context c) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         String best = null;
         for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
@@ -554,15 +568,7 @@ public class IslandService extends Service
                 best = pkg;
             }
         }
-        if (best == null) return false;
-        Intent i = pm.getLaunchIntentForPackage(best);
-        if (i == null) return false;
-        try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return true;
-        } catch (RuntimeException e) {
-            return false;
-        }
+        return best;
     }
 
     private int pillH() { return dp(Store.height(this)); }

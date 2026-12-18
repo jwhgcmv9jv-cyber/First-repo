@@ -36,7 +36,8 @@ Android не показывает окна-оверлеи сторонних п�
 
 Если установлен Mivo+ (`com.autovpn.switcher.me`):
 - каждое новое значение отправляется в Mivo явным broadcast `com.autovpn.switcher.GLUCOSE`
-  (value, unit, trend, time, package, name, color — цвет по порогам из настроек);
+  (value, unit, trend, time, package, name, color — цвет по порогам из настроек;
+  package — JugglucoNG, чтобы нажатие на плитку глюкозы в Mivo открывало его);
 - служба слушает `com.autovpn.switcher.ISLAND_STATE` и прячет свою капсулу, пока `active=true`;
 - страховка: если VPN выключен, своя капсула показывается, даже если Mivo не прислал `active=false`.
 
