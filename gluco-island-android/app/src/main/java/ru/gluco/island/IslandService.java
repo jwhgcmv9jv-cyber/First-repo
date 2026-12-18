@@ -58,6 +58,7 @@ public class IslandService extends Service
     private TextView eValue, eUnit, eDelta, eAge;
     private ArrowView cArrow, eArrow;
     private boolean isExpanded = false;
+    private boolean mivoActive = false;   // на экране общий островок Mivo+
     private ValueAnimator sizeAnim;
     private ObjectAnimator pulse;
     private String lastNotifText = "";
@@ -108,7 +109,22 @@ public class IslandService extends Service
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screenReceiver, f);
+        // Mivo+ сообщает, показан ли его общий островок.
+        IntentFilter mf = new IntentFilter(Mivo.ACTION_STATE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(mivoReceiver, mf, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(mivoReceiver, mf);
+        }
     }
+
+    private final BroadcastReceiver mivoReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            mivoActive = i.getBooleanExtra("active", false);
+            if (mivoActive) setExpanded(false);
+            applyVisibility();
+        }
+    };
 
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -130,6 +146,7 @@ public class IslandService extends Service
         handler.removeCallbacksAndMessages(null);
         Store.prefs(this).unregisterOnSharedPreferenceChangeListener(this);
         try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
+        try { unregisterReceiver(mivoReceiver); } catch (RuntimeException ignored) {}
         if (pulse != null) pulse.cancel();
         if (root != null) {
             try { wm.removeView(root); } catch (RuntimeException ignored) {}
@@ -155,11 +172,18 @@ public class IslandService extends Service
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        // В альбомной ориентации камера сбоку — прячем остров (видео, игры).
-        if (root != null) {
-            root.setVisibility(c.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    ? View.GONE : View.VISIBLE);
-        }
+        applyVisibility();
+    }
+
+    /** Прячем остров в альбомной ориентации и пока показан общий островок Mivo+. */
+    private void applyVisibility() {
+        if (root == null) return;
+        // Страховка: если Mivo не успел сообщить «убран» (например, его выгрузили),
+        // а VPN уже выключен — островка Mivo точно нет, показываем свой.
+        if (mivoActive && !Mivo.vpnActive(this)) mivoActive = false;
+        boolean landscape = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        root.setVisibility(landscape || mivoActive ? View.GONE : View.VISIBLE);
     }
 
     // ---------------------------------------------------------------- overlay
@@ -400,6 +424,8 @@ public class IslandService extends Service
                 : delta.isEmpty() ? "" : delta + " за "
                         + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин";
         updateNotification(have, value, arrow, hasArrow ? deg : Float.NaN, twin, color, sub, time);
+        if (have && !stale) Mivo.send(this, value, Store.unit(this), hasArrow ? arrow : "", time, color);
+        applyVisibility();
 
         if (pill == null) return;
 
