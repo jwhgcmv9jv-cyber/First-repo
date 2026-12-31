@@ -674,7 +674,8 @@ public class IslandService extends Service
                 : delta.isEmpty() ? "" : delta + " за "
                         + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин";
         updateNotification(have, value, arrow, hasArrow ? deg : Float.NaN, twin, color, sub, time);
-        if (have && !stale) Mivo.send(this, value, Store.unit(this), hasArrow ? arrow : "", time, color);
+        if (have && !stale) Mivo.send(this, value, Store.unit(this), hasArrow ? arrow : "",
+                time, color, (float) mgdl, hasArrow ? deg : Float.NaN, delta.isEmpty() ? "" : sub);
         applyVisibility();
 
         if (pill == null) return;
