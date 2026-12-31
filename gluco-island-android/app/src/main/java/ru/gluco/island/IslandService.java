@@ -65,7 +65,7 @@ public class IslandService extends Service
 
     private static final int NOTIF_ID = 1;
     private static final long STALE_MS = 11 * 60_000L;   // > 2 пропущенных замеров
-    private static final long AUTO_COLLAPSE_MS = 6000;
+    private static final long AUTO_COLLAPSE_MS = 8000;
 
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
@@ -291,23 +291,27 @@ public class IslandService extends Service
                 Gravity.CENTER));
         root.addView(pill, new FrameLayout.LayoutParams(dp(120), pillH(), Gravity.CENTER_HORIZONTAL));
 
-        // Нажатие: без VPN — открыть JugglucoNG, при VPN — развернуть.
-        // Двойное нажатие — развернуть/свернуть. Долгое — настройки.
+        // Островок: нажатие — открыть карточку, двойное — открыть JugglucoNG, долгое — настройки.
+        // Карточка: нажатие — открыть JugglucoNG, смахивание (вбок или вверх) — убрать.
         final android.view.GestureDetector gd = new android.view.GestureDetector(ui,
                 new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(android.view.MotionEvent e) { return true; }
 
             @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e) {
-                if (!Mivo.vpnActive(IslandService.this) && openJuggluco()) {
-                    if (isExpanded) setExpanded(false);
+                if (isExpanded) {
+                    if (openJuggluco()) setExpanded(false);
                 } else {
-                    setExpanded(!isExpanded);
+                    setExpanded(true);
                 }
                 return true;
             }
 
             @Override public boolean onDoubleTap(android.view.MotionEvent e) {
-                setExpanded(!isExpanded);
+                if (openJuggluco()) {
+                    if (isExpanded) setExpanded(false);
+                } else {
+                    setExpanded(!isExpanded);   // JugglucoNG не найден — хотя бы карточка
+                }
                 return true;
             }
 
@@ -317,8 +321,61 @@ public class IslandService extends Service
                 startActivity(i);
             }
         });
+        final int slop = android.view.ViewConfiguration.get(ui).getScaledTouchSlop();
         pill.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            boolean dragging;
+            android.view.VelocityTracker vt;
+
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        dragging = false;
+                        if (vt != null) vt.recycle();
+                        vt = android.view.VelocityTracker.obtain();
+                        vt.addMovement(e);
+                        return gd.onTouchEvent(e);
+
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        if (vt != null) vt.addMovement(e);
+                        float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                        if (!dragging && isExpanded && Math.hypot(dx, dy) > slop) {
+                            dragging = true;
+                            handler.removeCallbacks(collapser);
+                            android.view.MotionEvent c = android.view.MotionEvent.obtain(e);
+                            c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                            gd.onTouchEvent(c);    // это уже не нажатие
+                            c.recycle();
+                        }
+                        if (dragging) {
+                            dragTo(dx, Math.min(0f, dy));
+                            return true;
+                        }
+                        return gd.onTouchEvent(e);
+                    }
+
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        if (dragging) {
+                            dragging = false;
+                            float vx = 0, vy = 0;
+                            if (vt != null) {
+                                vt.addMovement(e);
+                                vt.computeCurrentVelocity(1000);
+                                vx = vt.getXVelocity();
+                                vy = vt.getYVelocity();
+                            }
+                            float dx = e.getRawX() - downX, dy = Math.min(0f, e.getRawY() - downY);
+                            boolean away = Math.abs(dx) > pill.getWidth() * 0.3f
+                                    || -dy > pill.getHeight() * 0.35f
+                                    || Math.abs(vx) > dp(900) || vy < -dp(900);
+                            endDrag(away, dx, dy, vx, vy);
+                            return true;
+                        }
+                        return gd.onTouchEvent(e);
+                }
                 return gd.onTouchEvent(e);
             }
         });
@@ -421,6 +478,77 @@ public class IslandService extends Service
         row2.addView(eAge);
         l.addView(row2);
         return l;
+    }
+
+    // ---------------------------------------------------------------- swipe
+
+    private ValueAnimator dragAnim;
+
+    /** Карточка едет за пальцем: двигаем само окно (иначе она обрежется краями окна). */
+    private void dragTo(float dx, float dy) {
+        if (dragAnim != null) dragAnim.cancel();
+        lp.x = Math.round(dx);
+        lp.y = dp(Store.offsetY(this)) + Math.round(dy);
+        float k = Math.max(Math.abs(dx) / Math.max(1, pill.getWidth()),
+                -dy / Math.max(1, pill.getHeight()));
+        pill.setAlpha(1f - Math.min(1f, k) * 0.7f);
+        try { wmUsed.updateViewLayout(root, lp); } catch (RuntimeException ignored) {}
+    }
+
+    /** Отпустили: улетает и сворачивается — или возвращается на место. */
+    private void endDrag(final boolean away, float dx, float dy, float vx, float vy) {
+        final float x0 = dx, y0 = dy;
+        final float x1, y1;
+        if (away) {
+            int w = getResources().getDisplayMetrics().widthPixels;
+            boolean up = -dy > Math.abs(dx) || (vy < -Math.abs(vx) && Math.abs(dx) < dp(40));
+            x1 = up ? dx : Math.signum(dx != 0 ? dx : vx) * w;
+            y1 = up ? -pill.getHeight() - dp(40) : dy;
+        } else {
+            x1 = 0;
+            y1 = 0;
+        }
+        final float a0 = pill.getAlpha(), a1 = away ? 0f : 1f;
+        dragAnim = ValueAnimator.ofFloat(0f, 1f);
+        dragAnim.setDuration(away ? 200 : 250);
+        dragAnim.setInterpolator(away ? new android.view.animation.AccelerateInterpolator()
+                : new android.view.animation.OvershootInterpolator(1.2f));
+        dragAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                if (root == null) return;
+                float f = (float) a.getAnimatedValue();
+                lp.x = Math.round(x0 + (x1 - x0) * f);
+                lp.y = dp(Store.offsetY(IslandService.this)) + Math.round(y0 + (y1 - y0) * f);
+                pill.setAlpha(a0 + (a1 - a0) * f);
+                try { wmUsed.updateViewLayout(root, lp); } catch (RuntimeException ignored) {}
+            }
+        });
+        dragAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean cancelled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { cancelled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (root == null || cancelled) return;
+                if (away) {
+                    // Мгновенно сворачиваем в капсулу и проявляем её на обычном месте.
+                    if (sizeAnim != null) sizeAnim.cancel();
+                    isExpanded = false;
+                    handler.removeCallbacks(collapser);
+                    expanded.setVisibility(View.GONE);
+                    expanded.setAlpha(0f);
+                    compact.setVisibility(View.VISIBLE);
+                    compact.setAlpha(1f);
+                    int[] t = targetSize(false);
+                    animateSize(t[0], t[1], t[1] / 2f, 0);
+                    lp.x = 0;
+                    lp.y = dp(Store.offsetY(IslandService.this));
+                    try { wmUsed.updateViewLayout(root, lp); } catch (RuntimeException ignored) {}
+                    pill.animate().alpha(1f).setDuration(200).start();
+                } else {
+                    handler.postDelayed(collapser, AUTO_COLLAPSE_MS);
+                }
+            }
+        });
+        dragAnim.start();
     }
 
     private void setExpanded(final boolean e) {

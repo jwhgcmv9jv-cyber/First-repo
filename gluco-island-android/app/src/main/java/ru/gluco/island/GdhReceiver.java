@@ -6,7 +6,8 @@ import android.content.Intent;
 import android.os.Bundle;
 
 /**
- * Принимает broadcast «glucodata.Minute» от GlucoDataHandler:
+ * Принимает broadcast «glucodata.Minute» от GlucoDataHandler или напрямую от JugglucoNG
+ * (там: Настройки → «Glucodata broadcast» → отметить «Глюко‑остров»):
  * Rate (тренд), mgdl, Time. В GDH: Настройки → Передача данных →
  * «Glucodata broadcast» → выбрать «Глюко‑остров».
  */
@@ -26,6 +27,9 @@ public class GdhReceiver extends BroadcastReceiver {
                 .putFloat(Store.K_GDH_MGDL, mgdl)
                 .putLong(Store.K_GDH_TIME, time)
                 .apply();
+        // Значение тоже принимаем отсюда: какая рассылка пришла первой (xDrip или Glucodata,
+        // от JugglucoNG напрямую или через GDH), та и обновляет остров — без ожидания второй.
+        if (mgdl > 0) Store.saveReading(c, mgdl, time, Store.slopeFromRate(rate));
         if (Store.enabled(c) && !IslandService.running) IslandService.start(c);
     }
 

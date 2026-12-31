@@ -56,16 +56,33 @@ final class Store {
     static void saveReading(Context c, double mgdl, long time, String slopeName) {
         SharedPreferences p = prefs(c);
         long oldTime = p.getLong(K_TIME, 0);
-        if (time == oldTime) return;                 // дубликат
+        // Один и тот же замер может прийти дважды (xDrip и Glucodata broadcast) с разницей
+        // в доли секунды — считаем его одним, чтобы не портить дельту.
+        boolean same = oldTime > 0 && Math.abs(time - oldTime) < 30_000L;
+        if (oldTime > 0 && time < oldTime - 30_000L) return;   // старое значение
+        if (same && time == oldTime && (float) mgdl == p.getFloat(K_MGDL, 0f)) return;
         SharedPreferences.Editor e = p.edit();
-        if (oldTime > 0 && time > oldTime) {
+        if (oldTime > 0 && !same) {
             e.putFloat(K_PREV_MGDL, p.getFloat(K_MGDL, 0f));
             e.putLong(K_PREV_TIME, oldTime);
         }
         e.putFloat(K_MGDL, (float) mgdl);
-        e.putLong(K_TIME, time);
-        e.putString(K_SLOPE, slopeName == null ? "" : slopeName);
+        e.putLong(K_TIME, same ? Math.min(time, oldTime) : time);
+        if (slopeName != null && !slopeName.isEmpty()) e.putString(K_SLOPE, slopeName);
+        else if (!same) e.putString(K_SLOPE, "");
         e.apply();
+    }
+
+    /** Название наклона в стиле xDrip по скорости изменения (мг/дл в минуту). */
+    static String slopeFromRate(float rate) {
+        if (Float.isNaN(rate)) return "";
+        if (rate >= 3f) return "DoubleUp";
+        if (rate >= 2f) return "SingleUp";
+        if (rate >= 1f) return "FortyFiveUp";
+        if (rate > -1f) return "Flat";
+        if (rate > -2f) return "FortyFiveDown";
+        if (rate > -3f) return "SingleDown";
+        return "DoubleDown";
     }
 
     static String format(Context c, double mgdl) {
