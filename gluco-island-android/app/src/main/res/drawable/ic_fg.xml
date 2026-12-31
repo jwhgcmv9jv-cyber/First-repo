@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Капсула островка: зелёная точка и стрелка тренда -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0A0C10"
+        android:pathData="M38,38h32a16,16 0 0,1 0,32h-32a16,16 0 0,1 0,-32z" />
+    <path android:fillColor="#30D158"
+        android:pathData="M33,54a6,6 0 1,0 12,0a6,6 0 1,0 -12,0z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M59,60L71,48M61.5,48H71V57.5" />
+</vector>

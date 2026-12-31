@@ -77,6 +77,7 @@ public class IslandService extends Service
     private TextView cValue, cAge;
     private TextView eValue, eUnit, eDelta, eAge;
     private ArrowView cArrow, eArrow;
+    private Ui.RangeBar eRange;
     private boolean isExpanded = false;
     private boolean mivoActive = false;   // на экране общий островок Mivo+
     private long mivoTime = 0;            // когда Mivo последний раз сообщил состояние
@@ -454,19 +455,27 @@ public class IslandService extends Service
         LinearLayout row = new LinearLayout(ui);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.BOTTOM);
-        eValue = text(44, Color.WHITE, true);
+        eValue = text(56, Color.WHITE, true);
+        eValue.setTypeface(Ui.NUM);
         row.addView(eValue);
         eUnit = text(14, Color.rgb(170, 170, 170), false);
         LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         up.leftMargin = dp(6);
-        up.bottomMargin = dp(9);
+        up.bottomMargin = sdp(5);
         row.addView(eUnit, up);
         View spacer = new View(ui);
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         eArrow = new ArrowView(ui);
         row.addView(eArrow, new LinearLayout.LayoutParams(sdp(48), sdp(48)));
         l.addView(row);
+
+        eRange = new Ui.RangeBar(ui);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(18));
+        rp.topMargin = dp(8);
+        rp.bottomMargin = dp(8);
+        l.addView(eRange, rp);
 
         LinearLayout row2 = new LinearLayout(ui);
         row2.setOrientation(LinearLayout.HORIZONTAL);
@@ -679,6 +688,7 @@ public class IslandService extends Service
         eValue.setText(value);
         eValue.setTextColor(color);
         eUnit.setText(Store.unit(this));
+        eRange.set(Store.low(this), Store.high(this), have ? (float) mgdl : Float.NaN);
         eArrow.set(hasArrow, hasArrow ? deg : 0f, twin, color);
         eDelta.setText(delta.isEmpty() ? "" : delta + " за "
                 + Math.max(1, Math.round((time - prevTime) / 60_000.0)) + " мин");

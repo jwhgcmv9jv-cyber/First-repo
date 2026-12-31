@@ -20,7 +20,9 @@ class ArrowView extends View {
 
     ArrowView(Context c) {
         super(c);
-        paint.setStyle(Paint.Style.FILL);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setColor(Color.WHITE);
     }
 
@@ -36,27 +38,27 @@ class ArrowView extends View {
     @Override
     protected void onDraw(Canvas c) {
         if (!has) return;
-        float w = getWidth(), h = getHeight();
-        float s = Math.min(w, h);
+        float s = Math.min(getWidth(), getHeight());
+        paint.setStrokeWidth(s * (twin ? 0.09f : 0.12f));
         c.save();
-        c.translate(w / 2f, h / 2f);
+        c.translate(getWidth() / 2f, getHeight() / 2f);
         c.rotate(-degrees);                       // канва вращается по часовой
-        float L = s * 0.44f, head = s * 0.30f, shaft = s * 0.09f;
-        drawArrow(c, -L, L, head, shaft);
-        if (twin) drawArrow(c, -L, L - head * 0.85f, head, 0); // второй наконечник
+        if (twin) {                               // две параллельные стрелки, как ⇈
+            drawArrow(c, -s * 0.24f, s * 0.34f, s * 0.15f);
+            drawArrow(c, s * 0.24f, s * 0.34f, s * 0.15f);
+        } else {
+            drawArrow(c, 0, s * 0.36f, s * 0.26f);
+        }
         c.restore();
     }
 
-    private void drawArrow(Canvas c, float x0, float tip, float head, float shaft) {
+    private void drawArrow(Canvas c, float y, float half, float head) {
         path.reset();
-        if (shaft > 0) {
-            path.addRect(x0, -shaft, tip - head * 0.8f, shaft, Path.Direction.CW);
-        }
-        path.moveTo(tip, 0);
-        path.lineTo(tip - head, -head * 0.8f);
-        path.lineTo(tip - head * 0.75f, 0);
-        path.lineTo(tip - head, head * 0.8f);
-        path.close();
+        path.moveTo(-half, y);
+        path.lineTo(half, y);
+        path.moveTo(half - head, y - head);
+        path.lineTo(half, y);
+        path.lineTo(half - head, y + head);
         c.drawPath(path, paint);
     }
 }
